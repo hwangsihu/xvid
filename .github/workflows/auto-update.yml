@@ -1,0 +1,44 @@
+name: Auto-update
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Keep schedule active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT 'repos/{owner}/{repo}/actions/workflows/auto-update.yml/enable'
+
+      - name: Install git-svn
+        run: |
+          sudo apt-get update
+          sudo apt-get autoremove git
+          sudo apt-get install git-svn
+
+      - name: Fetch from SVN
+        run: |
+          printf '#!/bin/sh\necho\n' > "$RUNNER_TEMP/askpass"
+          chmod +x "$RUNNER_TEMP/askpass"
+          git svn init https://svn.xvid.org/trunk
+          git update-ref refs/remotes/git-svn "$(git log -1 --format=%H --grep='^git-svn-id: ')"
+          GIT_ASKPASS="$RUNNER_TEMP/askpass" git svn fetch --username anonymous
+
+      - name: Add new revisions
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rev-list --reverse HEAD..refs/remotes/git-svn | xargs -r git cherry-pick --empty=keep
+          git push
